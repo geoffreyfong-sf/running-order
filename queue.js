@@ -4,7 +4,7 @@
   const SERIAL_AHEAD = 3; // Story shows keep this many upcoming episodes queued.
 
   function blankState() {
-    return { rank: [], modes: {}, order: [], seen: {}, played: {}, pos: {}, backfilled: {}, skip: {}, showQueue: {}, view: 'Main', orderVersion: '', current: null, speed: 1 };
+    return { rank: [], modes: {}, order: [], seen: {}, played: {}, pos: {}, backfilled: {}, skip: {}, showQueue: {}, addedAt: {}, view: 'Main', orderVersion: '', current: null, speed: 1 };
   }
 
   function indexEpisodes(feed) {
@@ -72,6 +72,8 @@
         if (fresh && i >= startFrom && !state.played[ep.id] && !state.order.includes(ep.id)) {
           insertEpisode(state, { ...ep, showId: show.id }, eps);
           added.push(ep.id);
+          // Remember when it arrived, so the queue can mark it as new.
+          if (state.seenBefore) (state.addedAt = state.addedAt || {})[ep.id] = Date.now();
         }
       });
     }
@@ -176,6 +178,7 @@
   function finish(state, id) {
     state.played[id] = 1;
     delete state.pos[id];
+    if (state.addedAt) delete state.addedAt[id];
     state.order = state.order.filter((x) => x !== id);
     if (state.current === id) state.current = null;
   }

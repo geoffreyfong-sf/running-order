@@ -21,6 +21,8 @@
   let openShow = null;
   let restored = false;
   let lastSave = 0;
+  let query = '';
+  const AWAY_MS = 2 * 60 * 60 * 1000;
 
   function load() {
     try {
@@ -69,6 +71,35 @@
     if (ago === 1) return 'Yesterday';
     if (ago > 1 && ago < 7) return t.toLocaleDateString(undefined, { weekday: 'short' });
     return t.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+  }
+
+  // ---------- New since your last visit ----------
+  // A visit ends after 2 hours away. Episodes that arrived after your last
+  // visit, and that you have not started, count as new.
+  function markVisit() {
+    const now = Date.now();
+    if (!state.prevVisit) state.prevVisit = now - 12 * 3600e3;
+    if (state.lastActive && now - state.lastActive > AWAY_MS) state.prevVisit = state.lastActive;
+    state.lastActive = now;
+  }
+  function isNew(id) {
+    if (id === state.current || (state.pos[id] || 0) > 5) return false;
+    const ep = eps[id];
+    const arrived = (state.addedAt || {})[id] || (ep && ep.date ? Date.parse(ep.date) : 0);
+    return arrived > (state.prevVisit || 0);
+  }
+  function sinceText() {
+    const t = new Date(state.prevVisit || 0);
+    const time = t.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+    const day = shortDate(t);
+    return day === 'Today' ? time : `${day} ${time}`;
+  }
+
+  // Episode lists under Show rank: "Today", "Yesterday", otherwise the date ("Nov 24").
+  function listDate(d) {
+    const label = shortDate(d);
+    if (label === 'Today' || label === 'Yesterday' || !label) return label;
+    return new Date(d).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
   }
 
   // ---------- Feed ----------
@@ -133,15 +164,59 @@
     $('tabQueue').setAttribute('aria-selected', tab === 'queue');
     $('tabShows').setAttribute('aria-selected', tab === 'shows');
     const view = $('view');
+    const typing = document.activeElement && document.activeElement.id === 'qsearch';
     view.replaceChildren();
     if (tab === 'queue') renderQueue(view); else renderShows(view);
+    if (typing && $('qsearch')) $('qsearch').focus();
     renderPlayer();
   }
 
   function renderQueue(view) {
     view.append(queueBar());
+    view.append(searchBox());
+    const box = el('div');
+    box.id = 'qlist';
+    view.append(box);
+    fillQueue(box);
+  }
+
+  function searchBox() {
+    const wrap = el('div', 'search');
+    const input = el('input');
+    input.id = 'qsearch';
+    input.type = 'search';
+    input.placeholder = 'Search all queues';
+    input.setAttribute('aria-label', 'Search episodes in all queues');
+    input.autocomplete = 'off';
+    input.value = query;
+    input.oninput = () => { query = input.value; fillQueue($('qlist')); };
+    wrap.append(input);
+    return wrap;
+  }
+
+  function matches(id, words) {
+    const ep = eps[id];
+    const show = shows[ep.showId];
+    const text = (ep.title + ' ' + (show ? show.title : '')).toLowerCase();
+    return words.every((w) => text.includes(w));
+  }
+
+  function fillQueue(view) {
+    view.replaceChildren();
     const name = currentView();
-    const ids = state.order.filter((id) => eps[id] && qOfEp(id) === name);
+    const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    const searching = words.length > 0;
+    // Searching looks across every queue; otherwise show just this queue.
+    const ids = searching
+      ? state.order.filter((id) => eps[id] && matches(id, words))
+      : state.order.filter((id) => eps[id] && qOfEp(id) === name);
+    if (searching && !ids.length) {
+      const box = el('div', 'empty');
+      box.append(el('strong', '', 'No matches in your queues'),
+        el('span', '', 'Played episodes are under Show rank. Tap a show there to see its episodes.'));
+      view.append(box);
+      return;
+    }
     if (!ids.length) {
       const box = el('div', 'empty');
       box.append(el('strong', '', feed.shows && feed.shows.length ? `Nothing left in ${name}` : 'No shows yet'));
@@ -151,21 +226,37 @@
       view.append(box);
       return;
     }
+    const newCount = searching ? 0 : ids.filter(isNew).length;
+    if (newCount) {
+      const note = el('p', 'newnote');
+      note.append(el('span', 'newdot'), el('span', '', `${newCount} new since ${sinceText()}`));
+      view.append(note);
+    }
     const list = el('ol');
     list.id = 'queue';
-    let n = 0;
+    // Each episode keeps its spot number in its own queue, even while searching.
+    const spot = {};
+    const counters = {};
+    state.order.forEach((id) => {
+      if (!eps[id] || id === state.current) return;
+      const q = qOfEp(id);
+      counters[q] = (counters[q] || 0) + 1;
+      spot[id] = counters[q];
+    });
     ids.forEach((id) => {
       const ep = eps[id];
       const on = id === state.current;
-      const li = el('li', 'row' + (on ? ' on' + (audio.paused ? '' : ' playing') : ''));
+      const fresh = !on && isNew(id);
+      const li = el('li', 'row' + (on ? ' on' + (audio.paused ? '' : ' playing') : '') + (fresh ? ' new' : ''));
       li.dataset.id = id;
       const slot = el('div', 'slot');
-      if (on) slot.append(el('span', 'tally')); else slot.textContent = ++n;
+      if (on) slot.append(el('span', 'tally')); else slot.textContent = spot[id];
+      if (fresh) slot.append(el('span', 'newtag', 'new'));
       if (!on) {
         slot.classList.add('swipe-start');
         slot.setAttribute('role', 'button');
         slot.tabIndex = 0;
-        slot.setAttribute('aria-label', `Move ${ep.title}: play next or send to bottom`);
+        slot.setAttribute('aria-label', `${fresh ? 'New. ' : ''}Move ${ep.title}: play next or send to bottom`);
       }
       const main = el('button', 'main');
       main.append(el('span', 'title', ep.title));
@@ -174,7 +265,7 @@
       const dur = ep.dur || 0;
       const timeText = dur ? (pos > 5 ? `${roughTime(dur - pos)} left` : roughTime(dur)) : '';
       // Show name on its own line, then date and length.
-      if (show) main.append(el('span', 'who', show.title));
+      if (show) main.append(el('span', 'who', show.title + (searching && qOfEp(id) !== name ? ` · ${qOfEp(id)} queue` : '')));
       const meta = el('span', 'meta');
       meta.append(el('b', 'when', shortDate(ep.date)));
       if (timeText) meta.append(el('span', 'len', timeText));
@@ -286,8 +377,22 @@
     (show.episodes || []).forEach((ep) => {
       const inQueue = state.order.includes(ep.id);
       const li = el('li', state.played[ep.id] ? 'done' : '');
-      li.append(el('span', '', ep.title));
-      if (!inQueue) {
+      // Tap an episode to play it now, whether or not it is in the queue.
+      const go = el('button', 'ep');
+      go.append(el('b', 'when', listDate(ep.date)), el('span', 'eptitle', ep.title));
+      go.setAttribute('aria-label', `Play ${ep.title}, ${listDate(ep.date)}`);
+      go.onclick = () => {
+        delete state.played[ep.id];
+        if (!inQueue) Q.insertEpisode(state, { ...ep, showId: show.id }, eps);
+        play(ep.id);
+      };
+      li.append(go);
+      if (inQueue) {
+        const q = Q.queueOf(state, show);
+        const n = ep.id === state.current ? 0
+          : state.order.filter((x) => eps[x] && qOfEp(x) === q && x !== state.current).indexOf(ep.id) + 1;
+        li.append(el('span', 'where', n ? `#${n} in ${q}` : 'Playing'));
+      } else {
         const add = el('button', 'add', state.played[ep.id] ? 'Replay' : 'Add');
         add.setAttribute('aria-label', `Add ${ep.title} to queue`);
         add.onclick = () => {
@@ -533,7 +638,7 @@
 
   audio.addEventListener('timeupdate', () => {
     tick();
-    if (Date.now() - lastSave > 5000) { lastSave = Date.now(); savePos(); save(); }
+    if (Date.now() - lastSave > 5000) { lastSave = Date.now(); state.lastActive = Date.now(); savePos(); save(); }
   });
   audio.addEventListener('play', () => { render(); });
   audio.addEventListener('pause', () => { savePos(); save(); render(); });
@@ -600,10 +705,12 @@
   }
 
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'hidden') { savePos(); save(); } else refresh();
+    if (document.visibilityState === 'hidden') { state.lastActive = Date.now(); savePos(); save(); } else { markVisit(); save(); refresh(); }
   });
   setInterval(refresh, REFRESH_MS);
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+  markVisit();
+  save();
   render();
   refresh();
 })();
