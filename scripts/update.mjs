@@ -144,6 +144,57 @@ async function searchEpisodes(term, title, subscribed, from, since, except) {
   return { id: sha('search:' + term), title, image: '', feed: 'search:' + term, episodes, ...(since ? { addAll: true } : {}) };
 }
 
+// Rumble video pages from a channel's video list: link, title words from the link, length and date when shown.
+export function rumbleVideos(html) {
+  const blocks = html.split(/(?=<div class="videostream thumbnail__grid--item)|(?=<article)/);
+  const seen = new Set();
+  const out = [];
+  for (const b of blocks) {
+    const m = b.match(/href="(?:https:\/\/rumble\.com)?\/(v[0-9a-z]+-([^"?#]+)\.html)/i);
+    if (!m || seen.has(m[1])) continue;
+    seen.add(m[1]);
+    const len = b.match(/videostream__status--duration[^>]*>\s*([0-9:]+)\s*</) || b.match(/>\s*(\d{1,2}:\d{2}:\d{2})\s*</);
+    const when = b.match(/datetime="([^"]+)"/);
+    out.push({
+      url: 'https://rumble.com/' + m[1],
+      words: m[2].toLowerCase().split('-').filter(Boolean),
+      dur: len ? parseDuration(len[1]) : 0,
+      date: when && !isNaN(new Date(when[1])) ? new Date(when[1]).toISOString() : '',
+    });
+  }
+  return out;
+}
+
+// Match an episode to the Rumble video whose link words open its title, posted within two days.
+export function matchRumble(ep, videos) {
+  const words = ep.title.toLowerCase().replace(/['’]/g, '').replace(/[^a-z0-9]+/g, ' ').trim().split(' ');
+  const near = (v) => !v.date || !ep.date || Math.abs(new Date(v.date) - new Date(ep.date)) < 2 * 864e5;
+  return videos.find((v) => v.words.length >= 2 && near(v) && v.words.every((w, i) => words[i] === w)) || null;
+}
+
+async function addRumble(show, channel, prior) {
+  const before = Object.fromEntries((prior?.episodes || []).filter((e) => e.watch).map((e) => [e.id, e]));
+  let videos = [];
+  try {
+    const res = await fetch(channel, {
+      headers: { 'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15' },
+      signal: AbortSignal.timeout(30000),
+    });
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    videos = rumbleVideos(await res.text());
+    console.log(`Rumble ${channel}: ${videos.length} videos`);
+  } catch (e) {
+    console.error(`Could not read Rumble ${channel}: ${e.message}`);
+  }
+  show.episodes = show.episodes.map((ep) => {
+    const v = matchRumble(ep, videos);
+    if (v) return { ...ep, watch: v.url, ...(v.dur ? { watchDur: v.dur } : {}) };
+    const old = before[ep.id];
+    return old ? { ...ep, watch: old.watch, ...(old.watchDur ? { watchDur: old.watchDur } : {}) } : ep;
+  });
+  return show;
+}
+
 const readJson = async (file, fallback) => {
   try { return JSON.parse(await readFile(file, 'utf8')); } catch { return fallback; }
 };
@@ -174,7 +225,8 @@ async function readShow(entry, found, prior) {
       signal: AbortSignal.timeout(30000),
     });
     if (!res.ok) throw new Error('HTTP ' + res.status);
-    return { ...parseFeed(await res.text(), url, { match, exclude, days, minMinutes, hours, notes, oldest }), ...extras(entry) };
+    const show = { ...parseFeed(await res.text(), url, { match, exclude, days, minMinutes, hours, notes, oldest }), ...extras(entry) };
+    return entry.rumble ? await addRumble(show, entry.rumble, prior[url]) : show;
   } catch (e) {
     console.error(`Could not read ${name}: ${e.message}`);
     const keep = { id: sha(url || name), title: name, image: '', feed: url || name, episodes: [], ...prior[url] };

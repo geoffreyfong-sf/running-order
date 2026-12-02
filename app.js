@@ -281,9 +281,13 @@
       main.onclick = () => (on ? toggle() : play(id));
       const body = el('div', 'body');
       body.append(main);
-      if (show && show.watch) {
-        const link = el('a', 'watch', show.watchLabel || 'Open show');
-        link.href = show.watch;
+      // An episode matched to its own video links there, noting any extra length (such as an after show).
+      const extra = ep.watch && ep.watchDur && dur ? ep.watchDur - dur : 0;
+      const watchUrl = ep.watch || (show && show.watch);
+      if (watchUrl) {
+        const label = ep.watch ? (extra >= 600 ? `+${roughTime(extra)} on Rumble` : 'Watch on Rumble') : (show.watchLabel || 'Open show');
+        const link = el('a', 'watch', label);
+        link.href = watchUrl;
         link.target = '_blank';
         link.rel = 'noopener';
         body.append(link);
