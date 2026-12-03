@@ -52,7 +52,7 @@
     {"search": "Eliana Johnson", "title": "EV Eliana Johnson"},
     {"search": "John Podhoretz", "title": "EV John Podhoretz"},
     {"search": "Andrew Wilson", "title": "EV Andrew Wilson"},
-    {"search": "Helen Andrews", "title": "EV Helen Andrews"},
+    {"search": "Helen Andrews", "title": "EV Helen Andrews", "except": ["9Natree", "Pauli Selkee", "Seattle Now"]},
     {"name": "All-In with Chamath, Jason, Sacks & Friedberg", "queue": "Tech & News"},
     {"name": "Hard Fork", "queue": "Tech & News"},
     {"name": "The Vergecast", "queue": "Tech & News"},
