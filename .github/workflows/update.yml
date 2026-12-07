@@ -2,13 +2,23 @@ name: Check for new episodes
 on:
   schedule:
     - cron: '17 * * * *'
-    # Extra morning checks at 6:45, 7:15 and 7:45 Pacific. GitHub uses UTC,
-    # so these cover both standard and daylight time.
-    - cron: '45 13 * * *'
-    - cron: '15 14 * * *'
-    - cron: '45 14 * * *'
-    - cron: '15 15 * * *'
-    - cron: '45 15 * * *'
+    # Morning watch. GitHub often drops scheduled runs, so each of these
+    # starts a run that keeps checking every 8 minutes until 20:30 UTC
+    # (12:30 p.m. Pacific standard time), which covers Armstrong & Getty
+    # Hour 4 (about 10:10 to 10:50) and The Show's full show and P1
+    # (about 10:30 to 12:15). Any one of them firing is enough.
+    - cron: '50 12 * * *'
+    - cron: '20 13 * * *'
+    - cron: '40 13 * * *'
+    - cron: '10 14 * * *'
+    - cron: '35 14 * * *'
+    - cron: '5 15 * * *'
+    - cron: '35 15 * * *'
+    - cron: '5 16 * * *'
+    - cron: '35 16 * * *'
+    - cron: '5 17 * * *'
+    - cron: '35 17 * * *'
+    - cron: '5 18 * * *'
   push:
     paths:
       - shows.json
@@ -19,20 +29,42 @@ on:
 permissions:
   contents: write
 
+# Scheduled runs go one at a time. A morning run that starts while another is looping
+# waits, then exits quickly once the watch window has closed. Manual runs and
+# shows.json pushes skip the line.
+concurrency:
+  group: update-${{ github.event_name == 'schedule' && 'scheduled' || github.run_id }}
+  cancel-in-progress: false
+
 jobs:
   update:
     runs-on: ubuntu-latest
+    timeout-minutes: 360
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
       - run: npm install --no-save --no-package-lock
-      - run: node scripts/update.mjs
-      - run: node scripts/update.mjs side-order
-      - name: Save new episodes
+      - name: Check feeds (loops through the morning)
         run: |
           git config user.name "Running Order"
           git config user.email "actions@users.noreply.github.com"
-          git add feeds.json resolved.json side-order/feeds.json side-order/resolved.json
-          git diff --cached --quiet || (git commit -m "Update episodes" && git push)
+          check() {
+            node scripts/update.mjs || true
+            node scripts/update.mjs side-order || true
+            git add feeds.json resolved.json side-order/feeds.json side-order/resolved.json
+            if ! git diff --cached --quiet; then
+              git commit -q -m "Update episodes"
+              git pull -q --rebase -X theirs origin main || true
+              git push -q || true
+            fi
+          }
+          check
+          now() { echo $((10#$(date -u +%H%M))); }
+          if [ "${{ github.event_name }}" = "schedule" ] && [ "$(now)" -ge 1230 ] && [ "$(now)" -lt 2030 ]; then
+            while [ "$(now)" -lt 2030 ]; do
+              sleep 480
+              check
+            done
+          fi
