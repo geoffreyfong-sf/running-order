@@ -1,52 +1,50 @@
 name: Check for new episodes
 on:
+  # GitHub often skips scheduled runs, so the schedule is only a backup.
+  # The real work is done by a "watcher" run that keeps checking for about
+  # 5 hours, then starts the next watcher itself, so it never depends on
+  # the schedule firing. These crons just restart the chain if it ever stops.
   schedule:
     - cron: '17 * * * *'
-    # Morning watch. GitHub often drops scheduled runs, so each of these
-    # starts a run that keeps checking every 8 minutes until 20:30 UTC
-    # (12:30 p.m. Pacific standard time), which covers Armstrong & Getty
-    # Hour 4 (about 10:10 to 10:50) and The Show's full show and P1
-    # (about 10:30 to 12:15). Any one of them firing is enough.
     - cron: '50 12 * * *'
     - cron: '20 13 * * *'
-    - cron: '40 13 * * *'
-    - cron: '10 14 * * *'
-    - cron: '35 14 * * *'
-    - cron: '5 15 * * *'
-    - cron: '35 15 * * *'
-    - cron: '5 16 * * *'
-    - cron: '35 16 * * *'
-    - cron: '5 17 * * *'
-    - cron: '35 17 * * *'
-    - cron: '5 18 * * *'
+    - cron: '50 13 * * *'
   push:
     paths:
       - shows.json
       - side-order/shows.json
       - scripts/update.mjs
   workflow_dispatch:
+    inputs:
+      watch:
+        description: Start (or continue) the always-on watcher
+        type: boolean
+        default: false
 
 permissions:
   contents: write
+  actions: write
 
-# Scheduled runs go one at a time. A morning run that starts while another is looping
-# waits, then exits quickly once the watch window has closed. Manual runs and
-# shows.json pushes skip the line.
+# Watcher runs (schedule, or dispatch with watch=true) go one at a time.
+# Pushes and plain manual runs do a single check right away.
 concurrency:
-  group: update-${{ github.event_name == 'schedule' && 'scheduled' || github.run_id }}
+  group: update-${{ (github.event_name == 'schedule' || inputs.watch) && 'watcher' || github.run_id }}
   cancel-in-progress: false
 
 jobs:
   update:
     runs-on: ubuntu-latest
-    timeout-minutes: 360
+    timeout-minutes: 355
+    env:
+      GH_TOKEN: ${{ github.token }}
+      WATCHER: ${{ (github.event_name == 'schedule' || inputs.watch) && 'yes' || 'no' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
       - run: npm install --no-save --no-package-lock
-      - name: Check feeds (loops through the morning)
+      - name: Check feeds
         run: |
           git config user.name "Running Order"
           git config user.email "actions@users.noreply.github.com"
@@ -61,10 +59,15 @@ jobs:
             fi
           }
           check
-          now() { echo $((10#$(date -u +%H%M))); }
-          if [ "${{ github.event_name }}" = "schedule" ] && [ "$(now)" -ge 1230 ] && [ "$(now)" -lt 2030 ]; then
-            while [ "$(now)" -lt 2030 ]; do
-              sleep 480
-              check
-            done
-          fi
+          [ "$WATCHER" = "yes" ] || exit 0
+
+          # Keep checking: every 8 minutes from 4:45 a.m. to 12:30 p.m.
+          # Pacific, every 30 minutes otherwise. After about 5 hours,
+          # hand off to a fresh watcher run.
+          start=$(date +%s)
+          while [ $(( $(date +%s) - start )) -lt 18000 ]; do
+            hm=$((10#$(TZ=America/Los_Angeles date +%H%M)))
+            if [ "$hm" -ge 445 ] && [ "$hm" -lt 1230 ]; then sleep 480; else sleep 1800; fi
+            check
+          done
+          gh workflow run update.yml --ref main -f watch=true
