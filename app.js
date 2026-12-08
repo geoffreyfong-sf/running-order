@@ -137,7 +137,9 @@
     const addName = (n) => { if (n && !names.includes(n)) names.push(n); };
     (feed.shows || []).forEach((sh) => addName(Q.queueOf(state, sh)));
     Object.values(state.showQueue || {}).forEach(addName);
-    return names;
+    // These queues always sit at the far right of the pills bar.
+    const LAST = ['Sunday Shows'];
+    return names.filter((n) => !LAST.includes(n)).concat(LAST.filter((n) => names.includes(n)));
   }
   function currentView() {
     if (!queueNames().includes(state.view)) state.view = 'Main';
