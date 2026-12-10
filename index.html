@@ -105,6 +105,7 @@ ol { list-style:none; margin:0; padding:0; }
 .stepper { min-width:48px; min-height:40px; font-size:13px; font-weight:600; color:var(--accent); border:1px solid var(--line); border-radius:8px; font-variant-numeric:tabular-nums; }
 .add { color:var(--accent); font-weight:600; font-size:13px; min-height:36px; padding:0 4px; }
 .hint { font-size:13px; color:var(--muted); padding:14px 0 0; }
+.daynote { padding:2px 0 4px; margin:0; }
 .search { padding:0 0 6px; }
 .search input { width:100%; min-height:40px; padding:0 12px; font:inherit; font-size:16px; color:var(--ink); background:var(--panel); border:1px solid var(--line); border-radius:10px; -webkit-appearance:none; appearance:none; }
 .search input::placeholder { color:var(--muted); }
@@ -144,6 +145,7 @@ ol { list-style:none; margin:0; padding:0; }
   <header><h1>Running Order</h1><div class="head-right"><div id="status" role="status"></div><button id="refreshBtn" aria-label="Refresh episodes"><svg viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 6.3M20 5v6h-6"/></svg></button></div></header>
   <nav role="tablist">
     <button id="tabQueue" role="tab" aria-selected="true">Queue</button>
+    <button id="tabNew" role="tab" aria-selected="false">New</button>
     <button id="tabShows" role="tab" aria-selected="false">Show rank</button>
   </nav>
   <main id="view"></main>

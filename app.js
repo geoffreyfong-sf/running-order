@@ -88,6 +88,15 @@
     const arrived = (state.addedAt || {})[id] || (ep && ep.date ? Date.parse(ep.date) : 0);
     return arrived > (state.prevVisit || 0);
   }
+  // New tab: episodes published or added in the last 24 hours.
+  const DAY_MS = 24 * 3600e3;
+  function arrivedAt(id) {
+    const ep = eps[id];
+    const pub = ep && ep.date ? Date.parse(ep.date) || 0 : 0;
+    return Math.max(pub, (state.addedAt || {})[id] || 0);
+  }
+  function isRecent(id) { return Date.now() - arrivedAt(id) < DAY_MS; }
+
   function sinceText() {
     const t = new Date(state.prevVisit || 0);
     const time = t.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
@@ -145,13 +154,13 @@
     if (!queueNames().includes(state.view)) state.view = 'Main';
     return state.view;
   }
-  function queueBar() {
+  function queueBar(only) {
     const bar = el('div', 'chips');
     bar.setAttribute('role', 'group');
     bar.setAttribute('aria-label', 'Queues');
     const view = currentView();
     queueNames().forEach((name) => {
-      const count = state.order.filter((id) => eps[id] && qOfEp(id) === name).length;
+      const count = state.order.filter((id) => eps[id] && qOfEp(id) === name && (!only || only(id))).length;
       const chip = el('button', 'chip', name);
       chip.append(el('span', 'count', count));
       chip.setAttribute('aria-pressed', name === view);
@@ -164,11 +173,14 @@
   // ---------- Views ----------
   function render() {
     $('tabQueue').setAttribute('aria-selected', tab === 'queue');
+    $('tabNew').setAttribute('aria-selected', tab === 'new');
     $('tabShows').setAttribute('aria-selected', tab === 'shows');
     const view = $('view');
     const typing = document.activeElement && document.activeElement.id === 'qsearch';
     view.replaceChildren();
-    if (tab === 'queue') renderQueue(view); else renderShows(view);
+    if (tab === 'queue') renderQueue(view);
+    else if (tab === 'new') renderNew(view);
+    else renderShows(view);
     if (typing && $('qsearch')) $('qsearch').focus();
     renderPlayer();
   }
@@ -180,6 +192,15 @@
     box.id = 'qlist';
     view.append(box);
     fillQueue(box);
+  }
+
+  // Same queue pills, but only the last 24 hours, newest first.
+  function renderNew(view) {
+    view.append(queueBar(isRecent));
+    const box = el('div');
+    box.id = 'qlist';
+    view.append(box);
+    fillQueue(box, true);
   }
 
   function searchBox() {
@@ -203,15 +224,23 @@
     return words.every((w) => text.includes(w));
   }
 
-  function fillQueue(view) {
+  function fillQueue(view, recent) {
     view.replaceChildren();
     const name = currentView();
-    const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    const words = recent ? [] : query.trim().toLowerCase().split(/\s+/).filter(Boolean);
     const searching = words.length > 0;
     // Searching looks across every queue; otherwise show just this queue.
     const ids = searching
       ? state.order.filter((id) => eps[id] && matches(id, words))
-      : state.order.filter((id) => eps[id] && qOfEp(id) === name);
+      : state.order.filter((id) => eps[id] && qOfEp(id) === name && (!recent || isRecent(id)));
+    if (recent) ids.sort((a, b) => arrivedAt(b) - arrivedAt(a));
+    if (recent && !ids.length) {
+      const box = el('div', 'empty');
+      box.append(el('strong', '', `Nothing new in ${name}`),
+        el('span', '', 'Episodes from the last 24 hours show up here, newest first.'));
+      view.append(box);
+      return;
+    }
     if (searching && !ids.length) {
       const box = el('div', 'empty');
       box.append(el('strong', '', 'No matches in your queues'),
@@ -228,7 +257,11 @@
       view.append(box);
       return;
     }
-    const newCount = searching ? 0 : ids.filter(isNew).length;
+    if (recent) {
+      const note = el('p', 'hint daynote', `${ids.length} from the last 24 hours, newest first. The number is its spot in ${name}.`);
+      view.append(note);
+    }
+    const newCount = searching || recent ? 0 : ids.filter(isNew).length;
     if (newCount) {
       const note = el('p', 'newnote');
       note.append(el('span', 'newdot'), el('span', '', `${newCount} new since ${sinceText()}`));
@@ -296,7 +329,7 @@
       }
       li.append(slot, art(show), body,
         iconBtn('icon', 'Mark played: ' + ep.title, 'check', () => done(id)),
-        gripFor(ep.title));
+        recent ? el('span') : gripFor(ep.title));
       if (!on) {
         const acts = el('div', 'swipe-acts');
         acts.append(
@@ -308,7 +341,7 @@
       list.append(li);
     });
     view.append(list);
-    sortable(list, (moved) => {
+    if (!recent) sortable(list, (moved) => {
       const cur = state.current;
       const sub = cur && moved.includes(cur) ? [cur, ...moved.filter((x) => x !== cur)] : moved;
       state.order = Q.reorderSubset(state.order, sub);
@@ -699,6 +732,7 @@
     btn.classList.remove('busy');
   };
   $('tabQueue').onclick = () => { tab = 'queue'; render(); };
+  $('tabNew').onclick = () => { tab = 'new'; render(); $('view').scrollTop = 0; };
   $('tabShows').onclick = () => { tab = 'shows'; render(); };
 
   if ('mediaSession' in navigator) {
