@@ -124,6 +124,10 @@
     {"name": "Lazar Focus", "queue": "Israel"},
     {"name": "A Mandatory Listen", "queue": "Israel"},
     {"name": "For Heaven's Sake", "queue": "Israel"},
-    {"search": "Ruthie Blum", "title": "EV Ruthie Blum", "queue": "Israel"}
+    {"search": "Ruthie Blum", "title": "EV Ruthie Blum", "queue": "Israel"},
+    {"search": "Albert Eisenberg", "title": "EV Albert Eisenberg", "queue": "2WAY Guests", "since": "2026-11-12"},
+    {"search": "Madeline Summerville", "title": "EV Madeline Summerville", "queue": "2WAY Guests", "since": "2026-11-12"},
+    {"search": "Katy Balls", "title": "EV Katy Balls", "queue": "2WAY Guests", "since": "2026-11-12"},
+    {"search": "Josh Christenson", "title": "EV Josh Christenson", "queue": "2WAY Guests", "since": "2026-11-12"}
   ]
 }
