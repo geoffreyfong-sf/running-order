@@ -63,7 +63,8 @@ export function parseFeed(xml, feedUrl, limits = {}) {
         ...(limits.notes ? { notes: plain(item.description || item['itunes:summary']).slice(0, 800) } : {}),
       };
     })
-    .filter((ep) => ep && keepEpisode(ep, limits));
+    // Drop episodes with a missing or impossible date (some feeds say 1970); they would jump the line.
+    .filter((ep) => ep && (!limits.oldest || ep.date >= '1990') && keepEpisode(ep, limits));
   const labeled = (limits.hours ? labelHours(episodes) : episodes)
     // Story shows keep their first episodes so listening can start at the beginning.
     .sort((a, b) => (limits.oldest ? a.date.localeCompare(b.date) : b.date.localeCompare(a.date)))
