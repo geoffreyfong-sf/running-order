@@ -3,6 +3,7 @@
   "oldestFirst": ["Armstrong & Getty On Demand"],
   "newestDayFirst": ["Armstrong & Getty On Demand"],
   "shows": [
+    {"name": "Real Coffee with Scott Adams", "appleId": 1494763610, "oldest": true, "queue": "CWSA"},
     {"name": "Armstrong & Getty On Demand", "days": ["Mon", "Tue", "Wed", "Thu", "Fri"], "exclude": "best of|best weekend", "hours": true},
     {"name": "2WAY Morning Meeting"},
     {"name": "The Commentary Magazine Podcast"},
