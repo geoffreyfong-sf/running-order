@@ -70,7 +70,9 @@
     if (ago === 0) return 'Today';
     if (ago === 1) return 'Yesterday';
     if (ago > 1 && ago < 7) return t.toLocaleDateString(undefined, { weekday: 'short' });
-    return t.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+    const md = t.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+    // Older than about 6 months: add the year, such as "Jan 13 '20".
+    return ago > 180 ? `${md} '${String(t.getFullYear()).slice(2)}` : md;
   }
 
   // ---------- New since your last visit ----------
