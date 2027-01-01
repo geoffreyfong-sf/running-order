@@ -49,6 +49,8 @@ jobs:
           git config user.name "Running Order"
           git config user.email "actions@users.noreply.github.com"
           check() {
+            # Pick up show-list changes made since this run started.
+            git pull -q --rebase origin main || true
             node scripts/update.mjs || true
             node scripts/update.mjs side-order || true
             git add feeds.json resolved.json side-order/feeds.json side-order/resolved.json
